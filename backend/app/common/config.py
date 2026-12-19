@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "dev-secret-key-change-in-production"
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60
+    driver_heartbeat_ttl_seconds: int = 30
 
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 

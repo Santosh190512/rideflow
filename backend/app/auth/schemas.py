@@ -49,6 +49,8 @@ class DriverProfileSummary(BaseModel):
     vehicle_model: str
     is_online: bool
     is_busy: bool
+    current_lat: float | None = None
+    current_lng: float | None = None
     rating: float
     total_trips: int
 

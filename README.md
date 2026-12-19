@@ -19,7 +19,18 @@ Rideflow/
 └── frontend/                 # Day 4 React + Leaflet live map UI
 ```
 
-## Quick Start (Day 1)
+## Progress & Implemented Endpoints
+
+- **Day 1 — Foundation, Auth (JWT + RBAC) & DB Schema**
+  - `GET /api/v1/health/` — PostgreSQL + Redis health check
+  - `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`
+  - `GET /api/v1/drivers/me`, `GET /api/v1/rides/my`
+- **Day 2 — Driver Tracking & Redis Geospatial Matching**
+  - `PATCH /api/v1/drivers/status` — Toggle driver `ONLINE` / `OFFLINE` (syncs Redis GEO + heartbeat)
+  - `POST /api/v1/drivers/location` — Update GPS coordinates (`GEOADD drivers:online lng lat driver_id` + `driver:alive:{id}` 30s TTL)
+  - `GET /api/v1/drivers/nearby?lat=...&lng=...&radius_km=5` — `GEOSEARCH ... WITHDIST ASC`, stale driver cleanup, and PostgreSQL + Haversine graceful fallback
+
+## Quick Start
 
 1. Start PostgreSQL and Redis:
    ```bash

@@ -47,6 +47,12 @@ class DriverProfile(Base):
     vehicle_model: Mapped[str] = mapped_column(String(80), nullable=False)
     is_online: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
     is_busy: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    current_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    current_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_location_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     rating: Mapped[float] = mapped_column(Float, default=5.0, nullable=False)
     total_trips: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
