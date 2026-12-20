@@ -23,6 +23,7 @@ from app.drivers.schemas import (
     DriverStatusUpdateRequest,
     NearbyDriversResponse,
 )
+from app.ws.events import notify_driver_location
 
 router = APIRouter(prefix="/api/v1/drivers", tags=["Drivers"])
 
@@ -125,6 +126,7 @@ async def update_driver_location(
         payload.lng,
         settings.driver_heartbeat_ttl_seconds,
     )
+    await notify_driver_location(db, redis, current_driver.id, payload.lat, payload.lng)
     return DriverLocationResponse(
         driver_id=current_driver.id,
         lat=payload.lat,

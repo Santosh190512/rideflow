@@ -1,0 +1,53 @@
+/** Smooth route simulation helper for the 1-click Driver demo ride flow. */
+
+import driversApi from "../api/drivers";
+import ridesApi from "../api/rides";
+import { interpolateRoute } from "./geo";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Drive smoothly from current position -> pickup (arrive/start) -> drop (complete). */
+export async function runRideSimulation({
+  ride,
+  getPos,
+  setPos,
+  setActiveRide,
+  logEvent,
+  isCancelled,
+}) {
+  const drivePath = async (start, end, steps) => {
+    for (const point of interpolateRoute(start, end, steps)) {
+      if (isCancelled()) return false;
+      setPos(point);
+      await driversApi.sendLocation(point.lat, point.lng);
+      await sleep(550);
+    }
+    return !isCancelled();
+  };
+
+  const pickup = { lat: ride.pickup_lat, lng: ride.pickup_lng };
+  const drop = { lat: ride.drop_lat, lng: ride.drop_lng };
+  let current = ride;
+
+  if (current.status === "ACCEPTED") {
+    logEvent("Driving smoothly to pickup...");
+    if (!(await drivePath(getPos(), pickup, 8))) return null;
+    current = await ridesApi.arriveRide(current.id);
+    setActiveRide(current);
+    logEvent("Arrived at pickup!");
+    await sleep(900);
+  }
+  if (isCancelled()) return null;
+
+  if (current.status === "ARRIVED") {
+    current = await ridesApi.startRide(current.id);
+    setActiveRide(current);
+    logEvent("Trip started — driving to drop-off...");
+  }
+  if (!(await drivePath(getPos(), drop, 10))) return null;
+
+  const completed = await ridesApi.completeRide(current.id);
+  setActiveRide(null);
+  logEvent(`Ride #${completed.id} COMPLETED! Final fare ₹${completed.final_fare || completed.estimated_fare}`);
+  return completed;
+}

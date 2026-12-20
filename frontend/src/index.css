@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+.rf-marker-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.rf-marker {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.9rem;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.35);
+  border: 2px solid #ffffff;
+}
+
+.rf-marker-pickup {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.rf-marker-drop {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.rf-marker-driver {
+  background: #2563eb;
+  font-size: 1.05rem;
+}
+
+.rf-marker-nearby {
+  background: #f59e0b;
+  font-size: 0.95rem;
+}

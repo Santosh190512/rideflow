@@ -22,8 +22,8 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
-    """Return the database URL from app settings."""
-    return get_settings().database_url
+    """Return the asyncpg-normalized database URL from app settings."""
+    return get_settings().async_database_url
 
 
 def run_migrations_offline() -> None:
@@ -47,12 +47,14 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_migrations_online() -> None:
     """Run migrations using an async SQLAlchemy engine."""
+    settings = get_settings()
     section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = get_database_url()
+    section["sqlalchemy.url"] = settings.async_database_url
     connectable = async_engine_from_config(
         section,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=settings.database_connect_args,
     )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)

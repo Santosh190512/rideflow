@@ -1,17 +1,26 @@
 """Pytest fixtures for isolated async API testing."""
 
 from collections.abc import AsyncGenerator, Sequence
+from pathlib import Path
 import time
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from app.common.database import Base, get_db
 from app.common.geo import haversine_km
+from app.common.rate_limit import rate_limiter
 from app.common.redis_client import get_redis
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter_memory() -> None:
+    """Clear in-memory rate-limit fallback state before every test."""
+    rate_limiter.reset_memory()
 
 
 class FakeRedis:
@@ -20,7 +29,9 @@ class FakeRedis:
     def __init__(self, healthy: bool = True) -> None:
         self.healthy = healthy
         self.geo_sets: dict[str, dict[str, tuple[float, float]]] = {}
+        self.sorted_sets: dict[str, dict[str, float]] = {}
         self.kv_store: dict[str, tuple[str, float | None]] = {}
+        self.published: list[tuple[str, str]] = []
 
     def _ensure_healthy(self) -> None:
         """Raise ConnectionError when simulating a Redis outage."""
@@ -137,6 +148,56 @@ class FakeRedis:
                 removed += 1
         return removed
 
+    async def publish(self, channel: str, message: str) -> int:
+        """Record a Redis Pub/Sub message in memory."""
+        self._ensure_healthy()
+        self.published.append((channel, message))
+        return 1
+
+    async def zadd(self, name: str, mapping: dict[str, float]) -> int:
+        """Add scored members to an in-memory sorted set."""
+        self._ensure_healthy()
+        zset = self.sorted_sets.setdefault(name, {})
+        added = 0
+        for member, score in mapping.items():
+            if member not in zset:
+                added += 1
+            zset[str(member)] = float(score)
+        return added
+
+    async def zremrangebyscore(self, name: str, min_score: float, max_score: float) -> int:
+        """Remove sorted set members whose scores fall in [min_score, max_score]."""
+        self._ensure_healthy()
+        zset = self.sorted_sets.get(name, {})
+        to_remove = [
+            member for member, score in zset.items() if min_score <= score <= max_score
+        ]
+        for member in to_remove:
+            del zset[member]
+        return len(to_remove)
+
+    async def zcard(self, name: str) -> int:
+        """Return the number of members in an in-memory sorted set."""
+        self._ensure_healthy()
+        return len(self.sorted_sets.get(name, {}))
+
+    async def zrange(
+        self, name: str, start: int, end: int, withscores: bool = False
+    ) -> list:
+        """Return sorted set members ordered ascending by score."""
+        self._ensure_healthy()
+        items = sorted(self.sorted_sets.get(name, {}).items(), key=lambda pair: pair[1])
+        stop = None if end == -1 else end + 1
+        sliced = items[start:stop]
+        if withscores:
+            return sliced
+        return [member for member, _ in sliced]
+
+    async def expire(self, _name: str, _seconds: int) -> bool:
+        """Simulate Redis EXPIRE for sorted set TTL bookkeeping."""
+        self._ensure_healthy()
+        return True
+
 
 @pytest.fixture
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
@@ -187,3 +248,51 @@ async def client(
         yield async_client
 
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def concurrent_client(
+    tmp_path: Path,
+    fake_redis: FakeRedis,
+) -> AsyncGenerator[AsyncClient, None]:
+    """Return an AsyncClient using per-request sessions on a WAL SQLite DB for race tests."""
+    db_file = tmp_path / "concurrent_test.db"
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{db_file}",
+        connect_args={"timeout": 30},
+    )
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _configure_sqlite(dbapi_conn, _record) -> None:
+        dbapi_conn.isolation_level = None
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.close()
+
+    @event.listens_for(engine.sync_engine, "begin")
+    def _begin_immediate(conn) -> None:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_redis] = lambda: fake_redis
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as async_client:
+        yield async_client
+
+    app.dependency_overrides.clear()
+    await engine.dispose()

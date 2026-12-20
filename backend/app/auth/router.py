@@ -10,6 +10,7 @@ from app.auth.models import User, UserRole
 from app.auth.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
 from app.auth.security import create_access_token, hash_password, verify_password
 from app.common.database import get_db
+from app.common.rate_limit import auth_rate_limit
 from app.drivers.models import DriverProfile
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
     "/register",
     response_model=TokenResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(auth_rate_limit)],
 )
 async def register(
     payload: RegisterRequest,
@@ -88,7 +90,11 @@ async def register(
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(auth_rate_limit)],
+)
 async def login(
     payload: LoginRequest,
     db: AsyncSession = Depends(get_db),
