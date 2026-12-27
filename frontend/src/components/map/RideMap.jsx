@@ -1,4 +1,4 @@
-/** Interactive Leaflet OpenStreetMap component with live moving driver marker. */
+/** Interactive Leaflet OpenStreetMap component with route auto-fit and live driver marker. */
 
 import { useEffect, useRef } from "react";
 import L from "leaflet";
@@ -68,12 +68,12 @@ export default function RideMap({
     };
   }, []);
 
-  // Sync pickup, drop, and dashed route polyline
+  // Sync pickup, drop, dashed route polyline, and auto-fit map view
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    const syncPin = (key, point, icon, tooltip) => {
+    const syncPin = (key, point, icon, fallbackTooltip) => {
       if (!point) {
         if (layersRef.current[key]) {
           layersRef.current[key].remove();
@@ -81,12 +81,13 @@ export default function RideMap({
         }
         return;
       }
+      const tooltip = point.label || fallbackTooltip;
       if (!layersRef.current[key]) {
         layersRef.current[key] = L.marker([point.lat, point.lng], { icon })
           .bindTooltip(tooltip, { direction: "top" })
           .addTo(map);
       } else {
-        layersRef.current[key].setLatLng([point.lat, point.lng]);
+        layersRef.current[key].setLatLng([point.lat, point.lng]).setTooltipContent(tooltip);
       }
     };
 
@@ -98,15 +99,21 @@ export default function RideMap({
       layersRef.current.route = null;
     }
     if (pickup && drop) {
-      layersRef.current.route = L.polyline(
-        [
-          [pickup.lat, pickup.lng],
-          [drop.lat, drop.lng],
-        ],
-        { color: "#2563eb", weight: 4, dashArray: "8 6" }
-      ).addTo(map);
+      const bounds = [
+        [pickup.lat, pickup.lng],
+        [drop.lat, drop.lng],
+      ];
+      layersRef.current.route = L.polyline(bounds, {
+        color: "#2563eb",
+        weight: 4,
+        dashArray: "8 6",
+      }).addTo(map);
+      map.fitBounds(bounds, { padding: [55, 55], maxZoom: 15 });
+    } else if (pickup || drop) {
+      const target = pickup || drop;
+      map.panTo([target.lat, target.lng]);
     }
-  }, [pickup, drop]);
+  }, [pickup?.lat, pickup?.lng, pickup?.label, drop?.lat, drop?.lng, drop?.label]);
 
   // Smoothly reposition active driver car marker on every live GPS ping
   useEffect(() => {

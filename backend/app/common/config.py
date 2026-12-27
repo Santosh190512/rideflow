@@ -40,9 +40,9 @@ class Settings(BaseSettings):
     debug: bool = True
 
     database_url: str = (
-        "postgresql+asyncpg://rideflow:rideflow_password@localhost:5432/rideflow_db"
+        "postgresql+asyncpg://rideflow:rideflow_password@127.0.0.1:5434/rideflow_db"
     )
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://127.0.0.1:6380/0"
 
     jwt_secret_key: str = "dev-secret-key-change-in-production"
     jwt_algorithm: str = "HS256"

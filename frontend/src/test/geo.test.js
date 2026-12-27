@@ -1,7 +1,8 @@
 /** Unit tests for route interpolation, coordinate formatting, WS URLs, and API errors. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildWsUrl, formatApiError, formatCoords, interpolateRoute } from "../utils/geo";
+import { formatShortAddress, searchLocations } from "../utils/geocode";
 
 describe("geo utilities", () => {
   it("interpolates smooth waypoints ending at destination", () => {
@@ -56,5 +57,40 @@ describe("geo utilities", () => {
     expect(formatApiError(422, [{ msg: "Pickup and drop locations must be different." }])).toBe(
       "Pickup and drop locations must be different."
     );
+  });
+
+  it("formats short Nominatim addresses and maps search suggestions", async () => {
+    expect(
+      formatShortAddress({
+        name: "India Gate",
+        address: { city: "New Delhi", state: "Delhi" },
+      })
+    ).toBe("India Gate, New Delhi, Delhi");
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          place_id: 99,
+          name: "Connaught Place",
+          display_name: "Connaught Place, New Delhi, Delhi, India",
+          lat: "28.631501",
+          lon: "77.216702",
+          address: { city: "New Delhi", state: "Delhi" },
+        },
+      ],
+    });
+
+    const results = await searchLocations("Connaught");
+    expect(results).toEqual([
+      {
+        id: "99",
+        label: "Connaught Place, New Delhi, Delhi",
+        fullLabel: "Connaught Place, New Delhi, Delhi, India",
+        lat: 28.631501,
+        lng: 77.216702,
+      },
+    ]);
+    fetchSpy.mockRestore();
   });
 });

@@ -1,4 +1,4 @@
-/** Rider workspace: click map for pickup/drop, view fare breakdown, book, and track live car. */
+/** Rider workspace: search or click map for pickup/drop, preview fare, book, and track live car. */
 
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -7,7 +7,8 @@ import { wsUrls } from "../api/client";
 import driversApi from "../api/drivers";
 import ridesApi from "../api/rides";
 import { useAuth } from "../context/AuthContext";
-import { DEFAULT_CENTER, DEMO_ROUTE } from "../utils/geo";
+import { DEFAULT_CENTER, DEMO_ROUTE, formatCoords } from "../utils/geo";
+import { reverseGeocode } from "../utils/geocode";
 import { connectSocket } from "../utils/ws";
 import EventLog from "../components/map/EventLog";
 import RideMap from "../components/map/RideMap";
@@ -20,10 +21,10 @@ function buildBookingPayload(pickup, drop, vehicleType, isPeak) {
   return {
     pickup_lat: pickup.lat,
     pickup_lng: pickup.lng,
-    pickup_address: pickup.lat === DEMO_ROUTE.pickup.lat ? DEMO_ROUTE.pickup.label : "Map Pickup",
+    pickup_address: pickup.label || "Map Pickup",
     drop_lat: drop.lat,
     drop_lng: drop.lng,
-    drop_address: drop.lat === DEMO_ROUTE.drop.lat ? DEMO_ROUTE.drop.label : "Map Drop-off",
+    drop_address: drop.label || "Map Drop-off",
     vehicle_type: vehicleType,
     is_peak: isPeak,
   };
@@ -33,6 +34,7 @@ export default function RiderDashboard() {
   const { token } = useAuth();
   const [pickup, setPickup] = useState(null);
   const [drop, setDrop] = useState(null);
+  const [activeField, setActiveField] = useState("pickup");
   const [vehicleType, setVehicleType] = useState("SEDAN");
   const [isPeak, setIsPeak] = useState(false);
   const [estimate, setEstimate] = useState(null);
@@ -55,8 +57,8 @@ export default function RiderDashboard() {
       const current = rides.find((r) => ACTIVE_STATUSES.has(r.status));
       if (!current) return;
       setActiveRide(current);
-      setPickup({ lat: current.pickup_lat, lng: current.pickup_lng });
-      setDrop({ lat: current.drop_lat, lng: current.drop_lng });
+      setPickup({ lat: current.pickup_lat, lng: current.pickup_lng, label: current.pickup_address });
+      setDrop({ lat: current.drop_lat, lng: current.drop_lng, label: current.drop_address });
     }).catch(() => {});
   }, []);
 
@@ -68,7 +70,7 @@ export default function RiderDashboard() {
       .getNearby(center.lat, center.lng, { radiusKm: 5, vehicleType })
       .then((res) => setNearby({ drivers: res.drivers || [], source: res.source || "" }))
       .catch(() => {});
-  }, [pickup, vehicleType, activeRide]);
+  }, [pickup?.lat, pickup?.lng, vehicleType, activeRide]);
 
   // Fetch live itemized fare estimate
   useEffect(() => {
@@ -83,7 +85,7 @@ export default function RiderDashboard() {
       .then((data) => { if (!cancelled) setEstimate(data); })
       .catch((err) => { if (!cancelled) setError(err.message); });
     return () => { cancelled = true; };
-  }, [pickup, drop, vehicleType, isPeak, activeRide]);
+  }, [pickup?.lat, pickup?.lng, drop?.lat, drop?.lng, vehicleType, isPeak, activeRide]);
 
   const isRideActive = Boolean(activeRide && ACTIVE_STATUSES.has(activeRide.status));
 
@@ -116,10 +118,33 @@ export default function RiderDashboard() {
     });
   }, [activeRide?.id, isRideActive, token, logEvent]);
 
+  function handleSelectPickup(point) {
+    setError("");
+    setPickup(point);
+    if (point && !drop) setActiveField("drop");
+  }
+
+  function handleSelectDrop(point) {
+    setError("");
+    setDrop(point);
+  }
+
   function handleMapClick(point) {
     if (activeRide) return;
     setError("");
-    if (!pickup || (pickup && drop)) { setPickup(point); setDrop(null); } else { setDrop(point); }
+    const fallbackLabel = formatCoords(point);
+    if (activeField === "pickup") {
+      setPickup({ ...point, label: fallbackLabel });
+      setActiveField("drop");
+      reverseGeocode(point.lat, point.lng).then((name) => {
+        if (name) setPickup((prev) => (prev && prev.lat === point.lat && prev.lng === point.lng ? { ...prev, label: name } : prev));
+      });
+    } else {
+      setDrop({ ...point, label: fallbackLabel });
+      reverseGeocode(point.lat, point.lng).then((name) => {
+        if (name) setDrop((prev) => (prev && prev.lat === point.lat && prev.lng === point.lng ? { ...prev, label: name } : prev));
+      });
+    }
   }
 
   async function handleBookRide() {
@@ -157,21 +182,21 @@ export default function RiderDashboard() {
 
   function resetForNewRide() {
     setActiveRide(null); setDriverInfo(null); setDriverLocation(null);
-    setPickup(null); setDrop(null); setEstimate(null); setError("");
+    setPickup(null); setDrop(null); setActiveField("pickup"); setEstimate(null); setError("");
   }
 
   const hintText = activeRide
     ? `Ride #${activeRide.id}: ${activeRide.status}`
-    : !pickup ? "Click the map to choose Pickup (P)"
-    : !drop ? "Now click the map to choose Drop-off (D)"
-    : "Review fare breakdown and click Book Ride";
+    : activeField === "pickup"
+      ? "Type Pickup or click map to place Pickup (P)"
+      : "Type Destination or click map to place Drop-off (D)";
 
   return (
     <div className="space-y-4 pb-10">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Rider Console</h1>
-          <p className="text-xs text-slate-500">Pick locations on OpenStreetMap, preview itemized fare, and track your car live.</p>
+          <p className="text-xs text-slate-500">Type locations with live suggestions or click directly on OpenStreetMap.</p>
         </div>
         <Link to="/rides" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700">
           <Clock className="w-3.5 h-3.5 text-blue-600" />
@@ -183,9 +208,10 @@ export default function RiderDashboard() {
         <div className="lg:col-span-4 space-y-4">
           {!activeRide ? (
             <FareBookingCard
-              pickup={pickup} drop={drop} vehicleType={vehicleType} isPeak={isPeak}
+              pickup={pickup} drop={drop} activeField={activeField} vehicleType={vehicleType} isPeak={isPeak}
               estimate={estimate} nearbyCount={nearby.drivers.length} nearbySource={nearby.source}
               busy={busy} error={error}
+              onFocusField={setActiveField} onSelectPickup={handleSelectPickup} onSelectDrop={handleSelectDrop}
               onDemoRoute={() => { setError(""); setPickup(DEMO_ROUTE.pickup); setDrop(DEMO_ROUTE.drop); }}
               onVehicleChange={setVehicleType} onPeakChange={setIsPeak} onBook={handleBookRide}
             />
@@ -195,7 +221,7 @@ export default function RiderDashboard() {
               busy={busy} error={error} onCancel={handleCancelRide} onReset={resetForNewRide}
             />
           )}
-          <EventLog subtitle={`${nearby.drivers.length} nearby`} events={events} emptyText="Pick points on the map to start streaming events." />
+          <EventLog subtitle={`${nearby.drivers.length} nearby`} events={events} emptyText="Search or pick points on the map to start streaming events." />
         </div>
 
         <div className="lg:col-span-8">

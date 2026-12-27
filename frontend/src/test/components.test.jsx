@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import ErrorMessage from "../components/common/ErrorMessage";
 import LoadingSpinner from "../components/common/LoadingSpinner";
 import DriverOffersCard from "../components/driver/DriverOffersCard";
+import LocationSearchInput from "../components/rider/LocationSearchInput";
 import RideStatusCard from "../components/rider/RideStatusCard";
 
 describe("Common Components", () => {
@@ -74,5 +75,47 @@ describe("RideFlow Domain Cards", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^accept$/i }));
     expect(onAccept).toHaveBeenCalledWith(7);
+  });
+
+  it("shows live location suggestions while typing and selects a suggestion", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          place_id: 101,
+          name: "India Gate",
+          display_name: "India Gate, New Delhi, Delhi, India",
+          lat: "28.6129",
+          lon: "77.2295",
+          address: { city: "New Delhi", state: "Delhi" },
+        },
+      ],
+    });
+    const onSelect = vi.fn();
+
+    render(
+      <LocationSearchInput
+        label="Drop-off Destination (D)"
+        placeholder="Search destination"
+        value={null}
+        isActive
+        onFocusField={vi.fn()}
+        onSelect={onSelect}
+        onClear={vi.fn()}
+      />
+    );
+
+    const input = screen.getByLabelText("Drop-off Destination (D)");
+    fireEvent.change(input, { target: { value: "India Gate" } });
+
+    const option = await screen.findByText("India Gate, New Delhi, Delhi");
+    fireEvent.click(option);
+
+    expect(onSelect).toHaveBeenCalledWith({
+      lat: 28.6129,
+      lng: 77.2295,
+      label: "India Gate, New Delhi, Delhi",
+    });
+    fetchSpy.mockRestore();
   });
 });

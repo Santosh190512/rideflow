@@ -1,8 +1,8 @@
-/** Rider booking panel with Demo Route, vehicle tiers, Peak Surge, and itemized fare breakdown. */
+/** Rider booking panel with location search autocomplete, map pick, tiers, and fare breakdown. */
 
-import { Car, Flame, MapPin, Navigation, Sparkles } from "lucide-react";
-import { formatCoords } from "../../utils/geo";
+import { Car, Flame, Navigation, Sparkles } from "lucide-react";
 import ErrorMessage from "../common/ErrorMessage";
+import LocationSearchInput from "./LocationSearchInput";
 
 const TIERS = [
   { key: "MINI", label: "MINI", mult: "1.0x" },
@@ -13,6 +13,7 @@ const TIERS = [
 export default function FareBookingCard({
   pickup,
   drop,
+  activeField,
   vehicleType,
   isPeak,
   estimate,
@@ -20,6 +21,9 @@ export default function FareBookingCard({
   nearbySource,
   busy,
   error,
+  onFocusField,
+  onSelectPickup,
+  onSelectDrop,
   onDemoRoute,
   onVehicleChange,
   onPeakChange,
@@ -42,19 +46,27 @@ export default function FareBookingCard({
         </button>
       </div>
 
-      <div className="space-y-2 text-xs">
-        <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-          <span className="flex items-center gap-1.5 text-slate-600 font-medium">
-            <MapPin className="w-3.5 h-3.5 text-emerald-600" /> Pickup (P)
-          </span>
-          <span className="font-mono font-semibold text-slate-900">{formatCoords(pickup)}</span>
-        </div>
-        <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-          <span className="flex items-center gap-1.5 text-slate-600 font-medium">
-            <MapPin className="w-3.5 h-3.5 text-rose-600" /> Drop-off (D)
-          </span>
-          <span className="font-mono font-semibold text-slate-900">{formatCoords(drop)}</span>
-        </div>
+      <div className="space-y-3">
+        <LocationSearchInput
+          label="Pickup (P)"
+          placeholder="Search pickup (e.g. Connaught Place) or click map"
+          pinColorClass="text-emerald-600"
+          value={pickup}
+          isActive={activeField === "pickup"}
+          onFocusField={() => onFocusField("pickup")}
+          onSelect={onSelectPickup}
+          onClear={() => onSelectPickup(null)}
+        />
+        <LocationSearchInput
+          label="Drop-off Destination (D)"
+          placeholder="Search destination (e.g. India Gate) or click map"
+          pinColorClass="text-rose-600"
+          value={drop}
+          isActive={activeField === "drop"}
+          onFocusField={() => onFocusField("drop")}
+          onSelect={onSelectDrop}
+          onClear={() => onSelectDrop(null)}
+        />
       </div>
 
       <div className="grid grid-cols-3 gap-2">
