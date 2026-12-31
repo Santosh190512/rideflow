@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildWsUrl, formatApiError, formatCoords, interpolateRoute } from "../utils/geo";
 import { formatShortAddress, searchLocations } from "../utils/geocode";
+import { fetchRoadRoute, sampleWaypoints } from "../utils/routing";
 
 describe("geo utilities", () => {
   it("interpolates smooth waypoints ending at destination", () => {
@@ -92,5 +93,49 @@ describe("geo utilities", () => {
       },
     ]);
     fetchSpy.mockRestore();
+  });
+
+  it("fetches OSRM road route coordinates and falls back cleanly on error", async () => {
+    const start = { lat: 28.6315, lng: 77.2167 };
+    const end = { lat: 28.6129, lng: 77.2295 };
+
+    const okSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        routes: [
+          {
+            distance: 3420,
+            duration: 540,
+            geometry: {
+              coordinates: [
+                [77.2167, 28.6315],
+                [77.222, 28.622],
+                [77.2295, 28.6129],
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    const route = await fetchRoadRoute(start, end);
+    expect(route.isFallback).toBe(false);
+    expect(route.distanceKm).toBe(3.42);
+    expect(route.durationMin).toBe(9);
+    expect(route.points[1]).toEqual({ lat: 28.622, lng: 77.222 });
+    okSpy.mockRestore();
+
+    const failSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    const fallback = await fetchRoadRoute(start, end);
+    expect(fallback.isFallback).toBe(true);
+    expect(fallback.points).toEqual([start, end]);
+    failSpy.mockRestore();
+  });
+
+  it("samples evenly spaced road waypoints ending at destination", () => {
+    const dense = Array.from({ length: 21 }, (_, idx) => ({ lat: 28.6 + idx * 0.001, lng: 77.2 }));
+    const sampled = sampleWaypoints(dense, 4);
+    expect(sampled).toHaveLength(4);
+    expect(sampled[3]).toEqual(dense[20]);
   });
 });

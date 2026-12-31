@@ -1,8 +1,9 @@
-/** Interactive Leaflet OpenStreetMap component with route auto-fit and live driver marker. */
+/** Interactive Leaflet OpenStreetMap component with OSRM road routing and live driver marker. */
 
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import { DEFAULT_CENTER } from "../../utils/geo";
+import { fetchRoadRoute } from "../../utils/routing";
 
 function makeBadgeIcon(label, className) {
   return L.divIcon({
@@ -68,10 +69,10 @@ export default function RideMap({
     };
   }, []);
 
-  // Sync pickup, drop, dashed route polyline, and auto-fit map view
+  // Sync pickup/drop pins and draw OSRM road route polyline
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map) return undefined;
 
     const syncPin = (key, point, icon, fallbackTooltip) => {
       if (!point) {
@@ -91,28 +92,55 @@ export default function RideMap({
       }
     };
 
+    const drawRoute = (latLngs, dashed) => {
+      if (layersRef.current.route) {
+        layersRef.current.route.remove();
+        layersRef.current.route = null;
+      }
+      layersRef.current.route = L.polyline(latLngs, {
+        color: "#2563eb",
+        weight: dashed ? 3.5 : 5,
+        opacity: dashed ? 0.65 : 0.9,
+        dashArray: dashed ? "8 6" : undefined,
+      }).addTo(map);
+    };
+
     syncPin("pickup", pickup, PICKUP_ICON, "Pickup");
     syncPin("drop", drop, DROP_ICON, "Drop-off");
 
-    if (layersRef.current.route) {
-      layersRef.current.route.remove();
-      layersRef.current.route = null;
+    if (!pickup || !drop) {
+      if (layersRef.current.route) {
+        layersRef.current.route.remove();
+        layersRef.current.route = null;
+      }
+      if (pickup || drop) {
+        const target = pickup || drop;
+        map.panTo([target.lat, target.lng]);
+      }
+      return undefined;
     }
-    if (pickup && drop) {
-      const bounds = [
-        [pickup.lat, pickup.lng],
-        [drop.lat, drop.lng],
-      ];
-      layersRef.current.route = L.polyline(bounds, {
-        color: "#2563eb",
-        weight: 4,
-        dashArray: "8 6",
-      }).addTo(map);
-      map.fitBounds(bounds, { padding: [55, 55], maxZoom: 15 });
-    } else if (pickup || drop) {
-      const target = pickup || drop;
-      map.panTo([target.lat, target.lng]);
-    }
+
+    // Draw instant preview line while OSRM road geometry loads
+    const straightBounds = [
+      [pickup.lat, pickup.lng],
+      [drop.lat, drop.lng],
+    ];
+    drawRoute(straightBounds, true);
+    map.fitBounds(straightBounds, { padding: [55, 55], maxZoom: 15 });
+
+    const controller = new AbortController();
+    fetchRoadRoute(pickup, drop, { signal: controller.signal })
+      .then(({ points, isFallback }) => {
+        if (!mapRef.current || isFallback) return;
+        const roadLatLngs = points.map((p) => [p.lat, p.lng]);
+        drawRoute(roadLatLngs, false);
+        mapRef.current.fitBounds(roadLatLngs, { padding: [55, 55], maxZoom: 15 });
+      })
+      .catch(() => {
+        // Keep straight-line fallback when aborted or unreachable
+      });
+
+    return () => controller.abort();
   }, [pickup?.lat, pickup?.lng, pickup?.label, drop?.lat, drop?.lng, drop?.label]);
 
   // Smoothly reposition active driver car marker on every live GPS ping

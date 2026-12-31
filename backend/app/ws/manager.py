@@ -106,7 +106,7 @@ class ConnectionManager:
             socket_timeout=None,
         )
         try:
-            await client.ping()
+            await asyncio.wait_for(client.ping(), timeout=3.0)
         except REDIS_ERRORS:
             await client.aclose()
             self._pubsub_active = False
